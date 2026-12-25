@@ -154,7 +154,8 @@ async function addPoint(p){
   setStatus('正在检索「'+p.name+'」周边 '+(radius/1000)+'km POI…');
   p.address=await reverseGeocode(p.lng,p.lat);
   for(const cat of CATS){
-    const r=await searchCat(cat,[p.lng,p.lat],radius);
+    let r=await searchCat(cat,[p.lng,p.lat],radius);
+    for(let i=0;i<2&&!r.ok;i++){await new Promise(s=>setTimeout(s,800));r=await searchCat(cat,[p.lng,p.lat],radius);}
     p.data[cat.key]=r;
     if(!r.ok)p.errors.push(cat.label+'检索失败（'+r.err+'）');
     r.pois.slice(0,50).forEach(poi=>{
