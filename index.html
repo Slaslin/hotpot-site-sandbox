@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>火锅店选址沙盘——武汉商圈空间智能评估</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f1419;color:#e8edf2}
+header{padding:14px 20px;background:linear-gradient(90deg,#7a1f1f,#b3372a);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{font-size:20px;margin:0}header p{margin:2px 0 0;font-size:12px;opacity:.85}
+.badge{background:rgba(255,255,255,.18);padding:4px 10px;border-radius:20px;font-size:12px}
+main{display:grid;grid-template-columns:320px 1fr;gap:12px;padding:12px}
+.panel{background:#18202a;border:1px solid #26313f;border-radius:12px;padding:14px;margin-bottom:12px}
+.panel h2{font-size:15px;margin:0 0 10px;color:#ffb59e}
+#map{height:560px;border-radius:12px;border:1px solid #26313f;overflow:hidden;background:#222}
+button{background:#c0392b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
+button.secondary{background:#2c3a49}button:disabled{opacity:.5;cursor:not-allowed}
+select,input[type=range]{width:100%}
+label{font-size:13px;display:block;margin:10px 0 4px}
+.hint{font-size:12px;color:#9fb0c1;line-height:1.6}
+#status{font-size:13px;line-height:1.7;white-space:pre-wrap}
+.err{color:#ff8a7a}.ok{color:#7ee2a8}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid #26313f;padding:7px 6px;text-align:center}
+th{color:#ffb59e}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.legend{font-size:12px;line-height:2}
+.score{font-size:22px;font-weight:700}
+.rank1{color:#ffd166}
+#report{display:none;background:#fff;color:#111;border-radius:12px;padding:24px;margin:12px}
+#report h2{color:#7a1f1f}
+@media(max-width:900px){main{grid-template-columns:1fr}#map{height:420px}}
+@media print{header,main{display:none}#report{display:block!important;margin:0}}
+</style>
+<script>
+window._AMapSecurityConfig={securityJsCode:"7f27a50b1fbf7f956c80700a479cd49a"};
+</script>
+<script src="https://webapi.amap.com/maps?v=2.0&key=4c760eb8b0d9ae15210fd4a3d5978ab0&plugin=AMap.PlaceSearch,AMap.Geocoder,AMap.CircleEditor"></script>
+</head>
+<body>
+<header>
+  <div><h1>🍲 火锅店选址沙盘</h1><p>武汉商圈空间智能评估 · 高德 JS API + POI 周边检索实时数据</p></div>
+  <span class="badge">探图者计划 · 形式B作品</span>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>① 候选址（最多3个）</h2>
+      <p class="hint">点击地图任意位置添加候选址；或一键载入3个武汉演示点（江汉路 / 光谷广场 / 武汉荟聚，均为公开地标附近的演示点位）。</p>
+      <button id="demoBtn">载入3个演示点并评估</button>
+      <button class="secondary" id="clearBtn">清空</button>
+      <label>检索半径</label>
+      <select id="radius">
+        <option value="1000">1 km</option>
+        <option value="2000">2 km</option>
+        <option value="3000" selected>3 km</option>
+        <option value="5000">5 km</option>
+      </select>
+      <p class="hint">改半径后自动按新半径重新检索已选点位。</p>
+    </div>
+    <div class="panel">
+      <h2>② 评分权重（实时重算）</h2>
+      <label>竞品密度（负向）<span id="wCompV">30</span>%</label>
+      <input type="range" id="wComp" min="0" max="100" value="30">
+      <label>住宅客群 <span id="wResV">30</span>%</label>
+      <input type="range" id="wRes" min="0" max="100" value="30">
+      <label>写字楼客群 <span id="wOffV">20</span>%</label>
+      <input type="range" id="wOff" min="0" max="100" value="20">
+      <label>地铁可达性 <span id="wMetroV">20</span>%</label>
+      <input type="range" id="wMetro" min="0" max="100" value="20">
+      <p class="hint">四维各0–100分：竞品越少分越高；住宅/写字楼按每km²密度饱和计分；地铁按站数与最近站距离计分。权重自动归一化。</p>
+    </div>
+    <div class="panel">
+      <h2>图例</h2>
+      <div class="legend">
+        <span class="dot" style="background:#ff5252"></span>竞品火锅店
+        <span class="dot" style="background:#4caf50"></span>住宅小区<br>
+        <span class="dot" style="background:#42a5f5"></span>写字楼
+        <span class="dot" style="background:#ab47bc"></span>地铁站<br>
+        <span class="dot" style="background:#ffd166"></span>候选址 A/B/C
+      </div>
+    </div>
+    <div class="panel"><h2>状态</h2><div id="status">地图加载中…</div></div>
+  </section>
+  <section>
+    <div id="map"></div>
+    <div class="panel" style="margin-top:12px">
+      <h2>③ 三点对比看板</h2>
+      <div id="board"><p class="hint">尚未评估。点击地图添加候选址，或载入演示点。</p></div>
+      <canvas id="radar" width="520" height="340" style="max-width:100%;display:block;margin:8px auto"></canvas>
+      <div id="insight" class="hint"></div>
+      <p><button id="reportBtn" disabled>生成选址报告（可打印）</button></p>
+    </div>
+  </section>
+</main>
+<section id="report"></section>
+<script>
+const CATS=[
+ {key:'comp', label:'竞品火锅店', kw:'火锅店', color:'#ff5252'},
+ {key:'res', label:'住宅小区', kw:'住宅小区', color:'#4caf50'},
+ {key:'off', label:'写字楼', kw:'写字楼', color:'#42a5f5'},
+ {key:'metro', label:'地铁站', kw:'地铁站', color:'#ab47bc'}
+];
+const DEMO=[
+ {name:'演示点A·江汉路', lng:114.2905, lat:30.5820},
+ {name:'演示点B·光谷广场', lng:114.3970, lat:30.5075},
+ {name:'演示点C·武汉荟聚', lng:114.2160, lat:30.6100}
+];
+let map, points=[], poiMarkers=[], busy=false;
+const $=id=>document.getElementById(id);
+function setStatus(t,cls){const s=$('status');s.textContent=t;s.className=cls||'';}
+function initMap(){
+  if(typeof AMap==='undefined'){setStatus('高德 JS API 加载失败：请检查网络与 Key/安全密钥配置。','err');return;}
+  map=new AMap.Map('map',{zoom:11,center:[114.3055,30.5928],viewMode:'2D'});
+  map.addControl(new AMap.Scale()); map.addControl(new AMap.ToolBar({position:'RB'}));
+  map.on('click',e=>{ if(points.length>=3){setStatus('已达3个候选址上限，请先清空或删除。','err');return;}
+    addPoint({name:'候选址'+'ABC'[points.length],lng:e.lnglat.getLng(),lat:e.lnglat.getLat()}); });
+  setStatus('地图已加载。点击地图添加候选址，或载入演示点。','ok');
+}
+function weights(){const w={comp:+$('wComp').value,res:+$('wRes').value,off:+$('wOff').value,metro:+$('wMetro').value};
+  const s=w.comp+w.res+w.off+w.metro||1; for(const k in w)w[k]/=s; return w;}
+function searchCat(cat,center,radius){
+  return new Promise(resolve=>{
+    let done=false; const finish=v=>{if(!done){done=true;resolve(v);}};
+    setTimeout(()=>finish({ok:false,count:null,pois:[],err:'timeout:检索超时'}),12000);
+    const ps=new AMap.PlaceSearch({pageSize:50,pageIndex:1,city:'武汉',citylimit:false,extensions:'base'});
+    ps.searchNearBy(cat.kw,center,radius,(status,result)=>{
+      if(status==='complete'&&result.poiList){
+        finish({ok:true,count:result.poiList.count,pois:result.poiList.pois||[]});
+      }else if(status==='no_data'){finish({ok:true,count:0,pois:[]});}
+      else finish({ok:false,count:null,pois:[],err:status+':'+(result&&result.info||'')});
+    });
+  });
+}
+function reverseGeocode(lng,lat){
+  return new Promise(resolve=>{
+    const g=new AMap.Geocoder({city:'武汉'});
+    g.getAddress([lng,lat],(status,result)=>{
+      resolve(status==='complete'&&result.regeocode?result.regeocode.formattedAddress:'');
+    });
+  });
+}
+async function addPoint(p){
+  if(busy)return; busy=true;
+  const radius=+$('radius').value;
+  p.radius=radius; p.data={}; p.errors=[];
+  p.marker=new AMap.Marker({position:[p.lng,p.lat],title:p.name,
+    label:{content:'<b>'+p.name+'</b>',direction:'top'},
+    icon:new AMap.Icon({size:new AMap.Size(28,36),image:'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png',imageSize:new AMap.Size(28,36)})});
+  map.add(p.marker);
+  p.circle=new AMap.Circle({center:[p.lng,p.lat],radius,strokeColor:'#ffd166',strokeOpacity:.8,strokeWeight:1,fillColor:'#ffd166',fillOpacity:.06});
+  map.add(p.circle);
+  points.push(p);
+  setStatus('正在检索「'+p.name+'」周边 '+(radius/1000)+'km POI…');
+  p.address=await reverseGeocode(p.lng,p.lat);
+  for(const cat of CATS){
+    const r=await searchCat(cat,[p.lng,p.lat],radius);
+    p.data[cat.key]=r;
+    if(!r.ok)p.errors.push(cat.label+'检索失败（'+r.err+'）');
+    r.pois.slice(0,50).forEach(poi=>{
+      const m=new AMap.CircleMarker({center:poi.location,radius:4,fillColor:cat.color,fillOpacity:.85,strokeColor:'#fff',strokeWeight:.5});
+      m.on('click',()=>{new AMap.InfoWindow({content:'<b>'+poi.name+'</b><br>'+(poi.address||'')}).open(map,poi.location);});
+      map.add(m); poiMarkers.push(m);
+    });
+  }
+  scorePoint(p); render();
+  setStatus(p.errors.length?('「'+p.name+'」评估完成，但有接口失败：'+p.errors.join('；')):('「'+p.name+'」评估完成，POI 数据来自高德实时检索。'),p.errors.length?'err':'ok');
+  busy=false;
+}
+function clamp(v){return Math.max(0,Math.min(100,v));}
+function scorePoint(p){
+  const area=Math.PI*Math.pow(p.radius/1000,2); // km²
+  const d=k=>p.data[k]&&p.data[k].count!=null?p.data[k].count/area:null;
+  const compD=d('comp'),resD=d('res'),offD=d('off');
+  const metroPois=p.data.metro?p.data.metro.pois:[];
+  const metroCount=p.data.metro?p.data.metro.count:null;
+  const nearest=metroPois.length?Math.min(...metroPois.map(x=>x.distance||99999)):null;
+  p.density={comp:compD,res:resD,off:offD};
+  p.nearestMetro=nearest;
+  p.scores={
+    comp: compD==null?null:clamp(100-compD*18),            // ≥5.6家/km² →0分
+    res:  resD==null?null:clamp(resD/25*100),               // 25个/km²饱和
+    off:  offD==null?null:clamp(offD/15*100),               // 15个/km²饱和
+    metro: metroCount==null?null:clamp(Math.min(metroCount,6)/6*60+(nearest==null?0:nearest<=500?40:nearest<=1000?30:nearest<=2000?18:8))
+  };
+  const w=weights(); let tot=0,ws=0;
+  for(const k in w){if(p.scores[k]!=null){tot+=p.scores[k]*w[k];ws+=w[k];}}
+  p.total=ws?tot/ws:null;
+}
+function fmt(v,n){return v==null?'—':v.toFixed(n==null?1:n);}
+function render(){
+  points.forEach(scorePoint);
+  const ranked=[...points].filter(p=>p.total!=null).sort((a,b)=>b.total-a.total);
+  if(!points.length){$('board').innerHTML='<p class="hint">尚未评估。</p>';$('reportBtn').disabled=true;drawRadar();$('insight').textContent='';return;}
+  let h='<table><tr><th>候选址</th><th>竞品(家/km²)</th><th>住宅(个/km²)</th><th>写字楼(个/km²)</th><th>地铁站/最近</th><th>综合分</th><th>排名</th></tr>';
+  points.forEach(p=>{
+    const rank=ranked.indexOf(p)+1;
+    h+='<tr><td><b>'+p.name+'</b><br><span class="hint">'+(p.address||'')+'</span></td>'
+      +'<td>'+fmt(p.density.comp,2)+'<br>('+ (p.data.comp.count??'失败') +'家)</td>'
+      +'<td>'+fmt(p.density.res,1)+'<br>('+ (p.data.res.count??'失败') +'个)</td>'
+      +'<td>'+fmt(p.density.off,1)+'<br>('+ (p.data.off.count??'失败') +'个)</td>'
+      +'<td>'+(p.data.metro.count??'失败')+'站<br>'+(p.nearestMetro==null?'—':Math.round(p.nearestMetro)+'m')+'</td>'
+      +'<td class="score '+(rank===1?'rank1':'')+'">'+fmt(p.total,1)+'</td>'
+      +'<td>'+(rank?'第'+rank+'名':'—')+'</td></tr>';
+  });
+  h+='</table><p class="hint">数据口径：高德 POI 周边检索时点数据，半径 '+(points[0].radius/1000)+'km；密度=数量/π·半径²。接口失败项显示「失败」且不计入评分。</p>';
+  $('board').innerHTML=h;
+  // 规则解读
+  let ins='';
+  ranked.forEach((p,i)=>{
+    const s=p.scores, dims=[['竞品压力',s.comp],['住宅客群',s.res],['写字楼客群',s.off],['地铁可达',s.metro]].filter(x=>x[1]!=null);
+    const best=dims.reduce((a,b)=>b[1]>a[1]?b:a), worst=dims.reduce((a,b)=>b[1]<a[1]?b:a);
+    ins+='【'+p.name+'】综合'+fmt(p.total,1)+'分（第'+(i+1)+'名）：最强项'+best[0]+'（'+fmt(best[1],0)+'分），最弱项'+worst[0]+'（'+fmt(worst[1],0)+'分）；竞品密度'+fmt(p.density.comp,2)+'家/km²，住宅'+fmt(p.density.res,1)+'个/km²，最近地铁'+(p.nearestMetro==null?'半径内无站':Math.round(p.nearestMetro)+'米')+'。'
+      +(s.comp!=null&&s.comp>=70?'竞品较少，属机会型区域；':s.comp!=null&&s.comp<=35?'竞品密集，需靠差异化突围；':'')
+      +(s.res!=null&&s.res>=70?'住宅客群充足，适合社区型火锅；':'')
+      +(s.off!=null&&s.off>=70?'写字楼密集，午市/团建客群潜力大；':'')+'<br>';
+  });
+  $('insight').innerHTML=ins+'<span class="hint">以上解读由规则引擎基于检索数字生成，非AI臆测。</span>';
+  $('reportBtn').disabled=!ranked.length;
+  drawRadar();
+}
+function drawRadar(){
+  const c=$('radar'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+  const cx=260,cy=165,R=120,labels=['竞品(负向)','住宅客群','写字楼客群','地铁可达'],keys=['comp','res','off','metro'];
+  ctx.strokeStyle='#3a4a5c';ctx.fillStyle='#9fb0c1';ctx.font='13px sans-serif';
+  for(let ring=1;ring<=4;ring++){ctx.beginPath();
+    for(let i=0;i<4;i++){const a=-Math.PI/2+i*Math.PI/2,x=cx+Math.cos(a)*R*ring/4,y=cy+Math.sin(a)*R*ring/4;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+    ctx.closePath();ctx.stroke();}
+  labels.forEach((t,i)=>{const a=-Math.PI/2+i*Math.PI/2;ctx.fillText(t,cx+Math.cos(a)*(R+18)-26,cy+Math.sin(a)*(R+18)+4);});
+  const colors=['#ffd166','#4dd0e1','#ff8a65'];
+  points.forEach((p,idx)=>{
+    ctx.beginPath();ctx.strokeStyle=colors[idx];ctx.fillStyle=colors[idx]+'33';ctx.lineWidth=2;
+    keys.forEach((k,i)=>{const v=(p.scores&&p.scores[k])||0,a=-Math.PI/2+i*Math.PI/2,x=cx+Math.cos(a)*R*v/100,y=cy+Math.sin(a)*R*v/100;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle=colors[idx];ctx.fillText(p.name,18,24+idx*18);
+  });
+}
+$('demoBtn').onclick=async()=>{if(typeof AMap==='undefined'||!map){setStatus('高德 JS API 未加载成功，请检查网络后刷新页面。','err');return;}clearAll();for(const d of DEMO){await addPoint({...d});}map.setFitView();};
+function clearAll(){points.forEach(p=>{map.remove(p.marker);map.remove(p.circle);});poiMarkers.forEach(m=>map.remove(m));poiMarkers=[];points=[];render();}
+$('clearBtn').onclick=clearAll;
+$('radius').onchange=async()=>{const old=points.map(p=>({name:p.name,lng:p.lng,lat:p.lat}));clearAll();for(const o of old)await addPoint(o);};
+['wComp','wRes','wOff','wMetro'].forEach(id=>{$(id).oninput=()=>{$(id+'V').textContent=$(id).value;render();};});
+$('reportBtn').onclick=()=>{
+  const ranked=[...points].filter(p=>p.total!=null).sort((a,b)=>b.total-a.total);
+  const w=weights();
+  let h='<h2>火锅店选址评估报告（武汉）</h2><p>生成时间：'+new Date().toLocaleString('zh-CN')+'｜检索半径：'+(points[0].radius/1000)+'km｜权重：竞品'+Math.round(w.comp*100)+'% 住宅'+Math.round(w.res*100)+'% 写字楼'+Math.round(w.off*100)+'% 地铁'+Math.round(w.metro*100)+'%</p>';
+  h+='<table><tr><th>排名</th><th>候选址</th><th>地址</th><th>竞品密度</th><th>住宅密度</th><th>写字楼密度</th><th>最近地铁</th><th>综合分</th></tr>';
+  ranked.forEach((p,i)=>{h+='<tr><td>'+(i+1)+'</td><td>'+p.name+'</td><td>'+(p.address||'')+'</td><td>'+fmt(p.density.comp,2)+'家/km²</td><td>'+fmt(p.density.res,1)+'个/km²</td><td>'+fmt(p.density.off,1)+'个/km²</td><td>'+(p.nearestMetro==null?'半径内无站':Math.round(p.nearestMetro)+'m')+'</td><td><b>'+fmt(p.total,1)+'</b></td></tr>';});
+  h+='</table><h3>结论</h3><p>推荐优先考察：<b>'+ranked[0].name+'</b>（综合'+fmt(ranked[0].total,1)+'分）。'+$('insight').innerText+'</p>';
+  h+='<h3>数据与方法说明</h3><p>POI 数据由高德 JS API PlaceSearch 周边检索实时获取（竞品=「火锅店」、住宅=「住宅小区」、写字楼=「写字楼」、地铁=「地铁站」），为检索时点数据；密度=数量/(π·半径²)。四维评分0–100，竞品为负向指标。演示点为武汉公开地标附近点位，仅作功能演示。本报告由规则引擎生成，不构成投资建议，签约前请实地核查租金、排烟与消防条件。</p>';
+  h+='<p><button onclick="window.print()">打印 / 存PDF</button></p>';
+  const r=$('report');r.innerHTML=h;r.style.display='block';r.scrollIntoView({behavior:'smooth'});
+};
+window.onload=async()=>{initMap();if(new URLSearchParams(location.search).get('demo')==='1'){await new Promise(r=>setTimeout(r,1500));await $('demoBtn').onclick();document.title='DEMO_DONE '+document.title;}};
+</script>
+</body>
+</html>
